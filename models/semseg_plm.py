@@ -105,7 +105,7 @@ class SegmentationModel(pl.LightningModule):
     def __init__(self, model, encoder_name, img_size, num_classes, learning_rate,
                  in_channels=None, ignore_index=-1, optimizer='AdamW', lr_scheduler=None,
                  loss='CE', weight=None, patch_2_img_size=False, fusion_mode='concat',
-                 patch_batch_size=None):
+                 patch_batch_size=None, unfreeze_last_n_blocks=0, backbone_learning_rate=None):
         super().__init__()
         self.save_hyperparameters()
         self.in_channels = in_channels
@@ -133,7 +133,8 @@ class SegmentationModel(pl.LightningModule):
                 raise ValueError("PlantNetLinear supports RGB input only (3 channels).")
             from models.plantnet_seg import FrozenPlantNetLinearSegmenter
             self.model = FrozenPlantNetLinearSegmenter(
-                model_id=encoder_name, num_classes=num_classes
+                model_id=encoder_name, num_classes=num_classes,
+                unfreeze_last_n_blocks=unfreeze_last_n_blocks,
             )
         elif model not in smp_models:
             raise ValueError(f"Unknown model '{model}'. Available: {sorted(smp_models)} "
@@ -174,8 +175,23 @@ class SegmentationModel(pl.LightningModule):
         self.hparams.patch_2_img_size = new_patch_2_img_size
 
     def configure_optimizers(self):
-        parameters = (p for p in self.parameters() if p.requires_grad) \
-            if self.hparams.model == 'PlantNetLinear' else self.parameters()
+        if self.hparams.model == 'PlantNetLinear' and self.hparams.backbone_learning_rate is not None:
+            backbone_parameters = list(self.model.trainable_backbone_parameters())
+            if not backbone_parameters:
+                raise ValueError(
+                    "backbone_learning_rate was set, but no PlantNet backbone "
+                    "parameters are trainable. Set unfreeze_last_n_blocks > 0."
+                )
+            head_parameters = list(self.model.head.parameters())
+            parameters = [
+                {'params': backbone_parameters, 'lr': self.hparams.backbone_learning_rate,
+                 'name': 'backbone'},
+                {'params': head_parameters, 'lr': self.hparams.learning_rate, 'name': 'head'},
+            ]
+        elif self.hparams.model == 'PlantNetLinear':
+            parameters = (p for p in self.parameters() if p.requires_grad)
+        else:
+            parameters = self.parameters()
         if self.hparams.optimizer == 'Adam':
             optimizer = optim.Adam(parameters, lr=self.hparams.learning_rate)
         elif self.hparams.optimizer == 'AdamW':

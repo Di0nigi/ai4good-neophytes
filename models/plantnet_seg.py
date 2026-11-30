@@ -1,4 +1,4 @@
-"""Frozen Pl@ntNet SimDINOv2 backbone with a linear segmentation probe."""
+"""Pl@ntNet SimDINOv2 backbone with a linear segmentation probe."""
 
 from typing import Optional
 
@@ -12,15 +12,17 @@ class FrozenPlantNetLinearSegmenter(nn.Module):
 
     The Pl@ntNet SimDINOv2 checkpoint emits one CLS token, register tokens, and
     spatial patch tokens. Only the spatial tokens are reshaped into a feature map.
-    The backbone stays frozen and in evaluation mode; the 1x1 convolution is the
-    only trainable component.
+    By default the backbone stays frozen and the 1x1 convolution is the only
+    trainable component. ``unfreeze_last_n_blocks`` enables a controlled partial
+    fine-tune while the rest of the backbone remains frozen.
 
     ``backbone`` is injectable to make shape/gradient tests fully offline. Normal
     training leaves it unset and loads ``model_id`` from Hugging Face.
     """
 
     def __init__(self, model_id: str, num_classes: int = 7,
-                 backbone: Optional[nn.Module] = None):
+                 backbone: Optional[nn.Module] = None,
+                 unfreeze_last_n_blocks: int = 0):
         super().__init__()
         if backbone is None:
             try:
@@ -34,13 +36,40 @@ class FrozenPlantNetLinearSegmenter(nn.Module):
 
         self.model_id = model_id
         self.backbone = backbone
+        self.unfreeze_last_n_blocks = int(unfreeze_last_n_blocks)
+        if self.unfreeze_last_n_blocks < 0:
+            raise ValueError("unfreeze_last_n_blocks must be non-negative.")
         self.backbone.requires_grad_(False)
         self.backbone.eval()
+
+        if self.unfreeze_last_n_blocks:
+            blocks = self._transformer_blocks()
+            if self.unfreeze_last_n_blocks > len(blocks):
+                raise ValueError(
+                    f"Cannot unfreeze {self.unfreeze_last_n_blocks} blocks: "
+                    f"backbone only has {len(blocks)}."
+                )
+            for block in blocks[-self.unfreeze_last_n_blocks:]:
+                block.requires_grad_(True)
 
         hidden_size = int(self.backbone.config.hidden_size)
         self.patch_size = self._as_pair(self.backbone.config.patch_size)
         self.num_register_tokens = int(self.backbone.config.num_register_tokens)
         self.head = nn.Conv2d(hidden_size, num_classes, kernel_size=1)
+
+    def _transformer_blocks(self):
+        """Return the ordered Hugging Face DINOv2 transformer blocks."""
+        encoder = getattr(self.backbone, "encoder", None)
+        blocks = getattr(encoder, "layer", None)
+        if blocks is None:
+            raise AttributeError(
+                "PlantNet backbone does not expose transformer blocks as "
+                "backbone.encoder.layer."
+            )
+        return blocks
+
+    def trainable_backbone_parameters(self):
+        return (p for p in self.backbone.parameters() if p.requires_grad)
 
     @staticmethod
     def _as_pair(value):
@@ -63,8 +92,15 @@ class FrozenPlantNetLinearSegmenter(nn.Module):
                 f"backbone patch size {(patch_h, patch_w)}."
             )
 
-        with torch.no_grad():
+        # The fully frozen probe avoids constructing an autograd graph. Partial
+        # fine-tuning needs a regular forward so gradients reach the selected
+        # final transformer blocks. The backbone remains in eval mode in both
+        # cases, avoiding stochastic changes outside the controlled experiment.
+        if self.unfreeze_last_n_blocks:
             outputs = self.backbone(pixel_values=x)
+        else:
+            with torch.no_grad():
+                outputs = self.backbone(pixel_values=x)
 
         # Token order: CLS, register tokens, then row-major spatial patch tokens.
         patch_tokens = outputs.last_hidden_state[:, 1 + self.num_register_tokens:]

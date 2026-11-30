@@ -27,20 +27,28 @@ def parse_args():
     parser.add_argument("--val-tiles", type=int, default=3)
     parser.add_argument("--warmup-batches", type=int, default=2)
     parser.add_argument(
+        "--model-config", default="model_neophytes_plantnet_simdinov2_vitl_linear",
+        help="Hydra model config to benchmark.",
+    )
+    parser.add_argument(
+        "--init-checkpoint", default=None,
+        help="Optional Lightning checkpoint used for weights-only initialisation.",
+    )
+    parser.add_argument(
         "--overhead-fraction", type=float, default=0.15,
         help="Labelled projection buffer for checkpointing/logging/plotting.",
     )
     return parser.parse_args()
 
 
-def compose_config():
+def compose_config(model_config):
     config_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "configs")
     with initialize_config_dir(version_base=None, config_dir=config_dir):
         cfg = compose(
             config_name="train",
             overrides=[
                 "data=neophytes_split_cv3_train_512_plantnet",
-                "model=model_neophytes_plantnet_simdinov2_vitl_linear",
+                f"model={model_config}",
                 "logger=csv",
             ],
         )
@@ -108,6 +116,8 @@ def build_model(cfg):
         patch_2_img_size=cfg.model.patch_2_img_size,
         fusion_mode=cfg.model.fusion_mode,
         patch_batch_size=cfg.model.get("patch_batch_size"),
+        unfreeze_last_n_blocks=cfg.model.get("unfreeze_last_n_blocks", 0),
+        backbone_learning_rate=cfg.model.get("backbone_lr"),
     )
 
 
@@ -250,7 +260,7 @@ def main():
 
     torch.set_float32_matmul_precision("medium")
     device = torch.device("cuda")
-    cfg = compose_config()
+    cfg = compose_config(args.model_config)
 
     setup_started = time.perf_counter()
     datamodule = build_datamodule(cfg)
@@ -276,6 +286,9 @@ def main():
 
     model_started = time.perf_counter()
     model = build_model(cfg).to(device)
+    if args.init_checkpoint:
+        checkpoint = torch.load(args.init_checkpoint, map_location="cpu", weights_only=False)
+        model.load_state_dict(checkpoint.get("state_dict", checkpoint), strict=True)
     model_seconds = time.perf_counter() - model_started
     optimizer = optimizer_from(model)
 
@@ -288,6 +301,9 @@ def main():
     print(f"backbone training mode: {model.model.backbone.training}")
     print(f"precision: {cfg.model.precision}")
     print(f"patch micro-batch size: {cfg.model.patch_batch_size}")
+    print(f"unfrozen final blocks: {cfg.model.get('unfreeze_last_n_blocks', 0)}")
+    print(f"optimizer group learning rates: "
+          f"{[(g.get('name', 'default'), g['lr']) for g in optimizer.param_groups]}")
 
     stride, pad = compute_patch_params(2048, int(cfg.model.img_size))
     patches_axis = (2048 + 2 * pad - int(cfg.model.img_size)) // stride + 1
@@ -297,6 +313,16 @@ def main():
         model, optimizer, train_loader, device,
         args.warmup_batches, args.train_batches,
     )
+    backbone_grad = sum(
+        float(p.grad.detach().abs().sum()) for p in model.model.backbone.parameters()
+        if p.requires_grad and p.grad is not None
+    )
+    head_grad = sum(
+        float(p.grad.detach().abs().sum()) for p in model.model.head.parameters()
+        if p.grad is not None
+    )
+    train_result["trainable_backbone_gradient_l1"] = backbone_grad
+    train_result["head_gradient_l1"] = head_grad
     print_result("MEASURED TRAINING", train_result)
 
     val_result = timed_validation(
@@ -315,7 +341,7 @@ def main():
     print("Buffered projection adds an explicitly assumed "
           f"{args.overhead_fraction:.0%} for checkpointing/logging/other overhead.")
     print("Detailed test.py plots and 200-threshold AUROC are not measured here.")
-    for epochs in (1, 5, 10, 50):
+    for epochs in (1, 3, 5, 10, 50):
         measured_seconds = epochs * (train_epoch + val_epoch) + final_test
         print(
             f"{epochs:>2} epochs: measured={measured_seconds / 3600:.2f}h, "

@@ -1,0 +1,35 @@
+# Controlled partial fine-tuning of the frozen PlantNet baseline. Initialise this
+# model from the frozen probe's best checkpoint via init_checkpoint.
+defaults:
+  - model_neophytes_plantnet_simdinov2_vitl_linear
+
+name: PlantNet_SimDINOv2_ViTL_last2
+unfreeze_last_n_blocks: 2
+
+# Differential rates: the pretrained transformer moves ten times more slowly
+# than the already-trained linear segmentation head.
+backbone_lr: 0.00001
+lr: 0.0001
+
+# A short controlled overnight continuation. Validation F1 determines both early
+# stopping and the single retained best checkpoint.
+max_epochs: 5
+callbacks:
+  - type: LearningRateMonitor
+    params:
+      log_momentum: False
+  - type: EarlyStopping
+    params:
+      monitor: val_f1
+      min_delta: 0.001
+      patience: 2
+      mode: max
+      verbose: True
+  - type: ModelCheckpoint
+    params:
+      monitor: val_f1
+      mode: max
+      save_last: True
+      save_top_k: 1
+      dirpath: ${ckpt_path}
+      filename: best_{epoch}

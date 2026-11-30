@@ -109,7 +109,11 @@ def main(cfg: DictConfig) -> None:
 
     # %% model
     model_class = SegmentationModel
-    model_kwargs = {'patch_batch_size': cfg.model.get('patch_batch_size')}
+    model_kwargs = {
+        'patch_batch_size': cfg.model.get('patch_batch_size'),
+        'unfreeze_last_n_blocks': cfg.model.get('unfreeze_last_n_blocks', 0),
+        'backbone_learning_rate': cfg.model.get('backbone_lr'),
+    }
     if cfg.model.model_name == 'Sam3Ensemble':
         from models.sam3_model import Sam3EnsembleModel
         model_class = Sam3EnsembleModel
@@ -130,6 +134,17 @@ def main(cfg: DictConfig) -> None:
                               patch_2_img_size=cfg.model.patch_2_img_size,
                               fusion_mode=cfg.model.fusion_mode,
                               **model_kwargs)
+
+    # Initialise a new experiment from model weights only. This deliberately
+    # does not restore the old optimizer, scheduler, epoch, or logger state.
+    if cfg.get('init_checkpoint'):
+        init_checkpoint = os.path.expanduser(str(cfg.init_checkpoint))
+        if not os.path.isfile(init_checkpoint):
+            raise FileNotFoundError(f'Initial checkpoint not found: {init_checkpoint}')
+        checkpoint = torch.load(init_checkpoint, map_location='cpu', weights_only=False)
+        state_dict = checkpoint.get('state_dict', checkpoint)
+        model.load_state_dict(state_dict, strict=True)
+        print(f'Initialized model weights from: {init_checkpoint}')
 
     # %% training
     callbacks = get_callbacks(cfg.model.callbacks)

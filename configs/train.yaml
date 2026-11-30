@@ -29,6 +29,9 @@ log_name: ai4good-neophytes  # W&B project name
 log_dir: lightning_logs
 log_path: ${log_dir}/${exp_name}
 ckpt_path: ${log_path}/checkpoints
+# Optional weights-only initialisation for a new experiment. Unlike resuming from
+# last.ckpt, this starts a fresh optimizer/scheduler and a new output directory.
+init_checkpoint: null
 
 # # LaTeX rendering for the figures. Set text.usetex to false if no TeX is installed.
 matplotlib_style:
