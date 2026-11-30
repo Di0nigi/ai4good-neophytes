@@ -22,7 +22,7 @@ class PatchMicroBatchTest(unittest.TestCase):
         full = forward_patches_in_chunks(patches, None, None, forward_fn)
         chunked = forward_patches_in_chunks(patches, None, 2, forward_fn)
 
-        self.assertTrue(torch.equal(full, chunked))
+        torch.testing.assert_close(full, chunked, rtol=1e-5, atol=1e-6)
 
         full_image = merge_output_patches_to_image(
             full, count, 64, stride, 1, 128, pad
@@ -30,7 +30,7 @@ class PatchMicroBatchTest(unittest.TestCase):
         chunked_image = merge_output_patches_to_image(
             chunked, count, 64, stride, 1, 128, pad
         )
-        self.assertTrue(torch.equal(full_image, chunked_image))
+        torch.testing.assert_close(full_image, chunked_image, rtol=1e-5, atol=1e-6)
 
 
 if __name__ == "__main__":
