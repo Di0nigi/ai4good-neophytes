@@ -252,6 +252,7 @@ def wandb_session(args, output, metadata):
     """Always track training and close the run on success or failure."""
     try:
         import wandb
+        
     except ImportError as exc:
         raise RuntimeError('W&B logging requires wandb: pip install wandb') from exc
     # Only CLI settings and explicit metadata are logged, never environment tokens.
