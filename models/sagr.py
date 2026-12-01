@@ -21,7 +21,6 @@ https://doi.org/10.1016/j.isprsjprs.2025.06.004.
 (https://www.sciencedirect.com/science/article/pii/S0924271625002308)
 
 We changed the following:
-- Updated GATConv layer to GATv2Conv
 - Added propagate node labels for test and validation
 - Added metrics train/validation loop
 """

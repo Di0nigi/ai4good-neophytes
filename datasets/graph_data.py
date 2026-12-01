@@ -144,7 +144,10 @@ def make_node_phenology(mask, phenology, segments, num_classes, num_stages: int 
 
 
 def make_adjacency(segments):
-    """Connect segments sharing a horizontal or vertical pixel boundary."""
+    """Connect segments sharing a horizontal or vertical pixel boundary. Therefore, it connects the segments of their direct neighbors:
+    Args:
+        segments (list): The output of the felzenszwalb pixel segmentation algorithm.
+    """
     pairs = []
 
     for a, b in (
@@ -191,7 +194,11 @@ def make_adjacency_kdtree(segments, radius=5):
     return torch.from_numpy(edges.T.copy()).long()
 
 
-def _as_numpy(value):
+def _as_numpy(value) -> np.array:
+    """A simple helper function which just returns a numpy array from a tensor.
+    Args:
+        value (torch.Tensor | array_like data structure): array like structure to transform to a numpy array.
+    """
     if torch.is_tensor(value):
         return value.detach().cpu().numpy()
     return np.asarray(value)
@@ -231,16 +238,24 @@ def _raster_hw(value):
 
 
 class NeophyteGraphDataset(NeophyteDataset):
-    """
-    Uses NeophyteDataset's file discovery, loading, mapping, and transforms,
-    then converts each transformed tile into a PyG graph.
+    """Adapted Neophyte Graph dataset by inheriting the base dataloader and extending it so that it handles
+    the graph structured.
+
+    Args:
+        *args: Non keyword arguments for the NeophyteDataset
+        graph_class_values (list): A list with all class values.
+        graph_felzenszwalb (dict): Is the configuration dictionary for the felzenszwalk algorithm. Has the keys: scale, sigma and min_size. Review the official documentation for the params.
+        graph_cache_dir (str): Defines the path where the cache dir should be saved.
+        graph_kdtree_radius (int): The radius of the kdtree from which the neighboring nodes are created into a graph. If 0, only neighboring nodes are used for the graph construction.
+        graph_use_phenology (bool): Defines if the phenology state of the "load_auxiliary" data should be used as node features.
+        **kwargs: Keyword arguments for the NeophyteDataset
     """
 
     def __init__(
         self,
         *args,
         graph_class_values=None,
-        graph_kwargs=None,
+        graph_felzenszwalb=None,
         graph_cache_dir=None,
         graph_kdtree_radius: int = 0,
         graph_use_phenology: bool = True,
@@ -248,19 +263,17 @@ class NeophyteGraphDataset(NeophyteDataset):
     ):
         super().__init__(*args, **kwargs)
 
-        self.graph_class_values = (
-            list(range(self.num_classes))
-            if graph_class_values is None
-            else list(graph_class_values)
-        )
-        self.graph_kwargs = graph_kwargs or {}
+        self.graph_class_values = list(range(self.num_classes))
+        self.graph_felzenszwalb = graph_felzenszwalb or {}
         self.graph_kdtree_radius = graph_kdtree_radius
         self.graph_use_phenology = graph_use_phenology
+        self.load_auxiliary = graph_use_phenology
         self.graph_cache_dir = Path(graph_cache_dir) if graph_cache_dir else None
         if self.graph_cache_dir:
             self.graph_cache_dir.mkdir(parents=True, exist_ok=True)
 
     def _cache_path(self, idx):
+        """Creates a cache for the segmented images in the validation and test split."""
         files = [self.image_files[idx], self.mask_files[idx]]
         if self.load_dsm:
             files.append(self.dsm_files[idx])
@@ -276,7 +289,7 @@ class NeophyteGraphDataset(NeophyteDataset):
             "version": GRAPH_CACHE_VERSION,
             "files": file_info,
             "classes": self.graph_class_values,
-            "graph_kwargs": self.graph_kwargs,
+            "graph_kwargs": self.graph_felzenszwalb,
             "graph_kdtree_radius": self.graph_kdtree_radius,
             "value_mapping": str(self.value_mapping),
             "ignore_index": self.ignore_index,
@@ -357,13 +370,12 @@ class NeophyteGraphDataset(NeophyteDataset):
     def _make_segments(self, image, shape):
         segments = felzenszwalb(
             image,
-            scale=self.graph_kwargs.get("felz_scale", 100),
-            sigma=self.graph_kwargs.get("felz_sigma", 0.5),
-            min_size=self.graph_kwargs.get("felz_min_size", 20),
+            scale=self.graph_felzenszwalb.get("felz_scale", 100),
+            sigma=self.graph_felzenszwalb.get("felz_sigma", 0.5),
+            min_size=self.graph_felzenszwalb.get("felz_min_size", 20),
             channel_axis=-1,
         )
 
-        # Ensure node IDs are exactly 0 ... N-1.
         _, segments = np.unique(segments, return_inverse=True)
         return segments.reshape(shape).astype(np.int64)
 
@@ -382,7 +394,9 @@ class NeophyteGraphDataset(NeophyteDataset):
             mask,
             segments,
             {int(v): i for i, v in enumerate(self.graph_class_values)},
-            min_labeled_fraction=self.graph_kwargs.get("min_labeled_fraction", 0.25),
+            min_labeled_fraction=self.graph_felzenszwalb.get(
+                "min_labeled_fraction", 0.25
+            ),
         )
         if self.graph_kdtree_radius > 0:
             edge_index = make_adjacency_kdtree(segments, self.graph_kdtree_radius)
@@ -398,9 +412,9 @@ class NeophyteGraphDataset(NeophyteDataset):
     def get_visualization_sample(self, idx):
         """One tile as image, mask, Felzenszwalb segments and its PyG graph.
 
-        For drawing qualitative figures: unlike ``__getitem__`` it also
+        For drawing qualitative figures: unlike __getitem__ it also
         exposes the pixels behind the nodes. The segmentation is rebuilt
-        with the same parameters as ``_build_graph``, so its node IDs line
+        with the same parameters as _build_graph, so its node IDs line
         up with the (possibly cached) graph.
         """
         sample = super().__getitem__(idx)
@@ -426,11 +440,25 @@ class NeophyteGraphDataset(NeophyteDataset):
 
 
 class NeophyteGraphDataModule(NeophyteDataModule):
+    """Adapted Neophyte Graph datamodule by inheriting the base datamodule and extending it so that it handles
+    the graph structure.
+
+    Args:
+        *args: Non keyword arguments for the NeophyteDataModule
+        graph_class_values (list): A list with all class values.
+        graph_felzenszwalb (dict): Is the configuration dictionary for the felzenszwalk algorithm. Has the keys: scale, sigma and min_size. Review the official documentation for the params.
+        graph_cache_dir (str): Defines the path where the cache dir should be saved.
+        graph_cache_train (bool): Defines if the train data should also be cached.
+        graph_kdtree_radius (int): The radius of the kdtree from which the neighboring nodes are created into a graph. If 0, only neighboring nodes are used for the graph construction.
+        graph_use_phenology (bool): Defines if the phenology state of the "load_auxiliary" data should be used as node features.
+        **kwargs: Keyword arguments for the NeophyteDataModule
+    """
+
     def __init__(
         self,
         *args,
         graph_class_values=None,
-        graph_kwargs=None,
+        graph_felzenszwalb=None,
         graph_cache_dir=None,
         graph_cache_train=False,
         graph_kdtree_radius: int = 0,
@@ -439,7 +467,7 @@ class NeophyteGraphDataModule(NeophyteDataModule):
     ):
         super().__init__(*args, **kwargs)
         self.graph_class_values = graph_class_values
-        self.graph_kwargs = graph_kwargs or {}
+        self.graph_felzenszwalb = graph_felzenszwalb or {}
         self.graph_cache_dir = Path(graph_cache_dir) if graph_cache_dir else None
         self.graph_cache_train = graph_cache_train
         self.graph_kdtree_radius = graph_kdtree_radius
@@ -462,7 +490,7 @@ class NeophyteGraphDataModule(NeophyteDataModule):
             load_into_ram=self.load_into_ram,
             preload_workers=self.num_workers,
             graph_class_values=self.graph_class_values,
-            graph_kwargs=self.graph_kwargs,
+            graph_felzenszwalb=self.graph_felzenszwalb,
             graph_cache_dir=cache_dir,
             graph_kdtree_radius=self.graph_kdtree_radius,
             graph_use_phenology=self.graph_use_phenology,

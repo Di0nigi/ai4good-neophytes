@@ -1,14 +1,20 @@
-"""Train a segmentation model on the neophyte drone tiles.
+"""
+Adapted from the provided `train.py` file. The logic is the same except the 
+input parameters 
 
-    python train.py                                   # defaults from configs/train.yaml
-    python train.py data=neophytes_split_cv1_train_1024 model=model_neophytes_mit_b2
-    python train.py model.lr=0.0002 data.batch_size_train=4
+Train a segmentation model on the neophyte drone tiles.
+
+    python train_graph_hydra.py                                   # defaults from configs/train.yaml
+    python train_graph_hydra.py data=neophytes_split_cv1_train_1024 model=model_neophytes_mit_b2
+    python train_graph_hydra.py model.lr=0.0002 data.batch_size_train=4
 
 Everything is configured through Hydra (configs/), so any value in the printed
 config can be overridden on the command line with ``key=value``.
 
 The run writes to ``lightning_logs/<exp_name>/``; evaluate it afterwards with
 ``python test.py exp_name=<exp_name>``.
+
+Note: This training script is has minimum change to the original! It could be ported in future development properly to the `train.py` script.
 """
 
 import hydra
@@ -102,7 +108,7 @@ def main(cfg: DictConfig) -> None:
         batch_size_val=cfg.data.batch_size_val,
         batch_size_test=cfg.data.batch_size_test,
         num_workers=cfg.data.num_workers,
-        graph_kwargs=cfg.model.graph_config.felzenszwalb,
+        graph_felzenszwalb=cfg.model.graph_config.felzenszwalb,
         graph_cache_dir=cfg.data.get("graph_cache_dir", "./graph_cache"),
         graph_cache_train=cfg.data.get("graph_cache_train", False),
         graph_kdtree_radius=cfg.model.graph_config.graph_kdtree_radius,

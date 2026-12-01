@@ -426,3 +426,17 @@ and batch losses with flushed output. Batch loss is logged from the first batch,
 then every `--wandb-log-every` batches (default 10); use 1 to log every batch.
 Batch and epoch charts have separate step axes. Epoch aggregate metrics still
 appear only after training and validation complete.
+
+
+# AI usage
+In this chapter, we disclose where and for what purpose we used generative AI for working on this project.
+
+## SAGRNet
+
+We used a generative AI coding assistant (Mistral Vibe) to port SAGRNet to this repository. 
+
+| Path | How generative AI was used | How it was checked |
+|:-----|:---------------------------|:-------------------|
+| `models/sagr.py` | Troubleshooting with porting to a pl.LightningModule and all the evaluation metrics from the baseline models. | Manually reviewed the differences from the baseline models and validated while training and evaluation. |
+| `datasets/graph_data.py` | Help in adapting the existing dataset/datamodule to graph format. Supported in: adding node-feature extraction, node labels, adjacency edge construction and graph caching. | Manual inspection of each of the changes and checked if they were valid. Additionally, checked with the implementation of the original paper. Validated that all configuration are passed correctly. |
+| `utils/graph_plot_utils.py` | Generated the whole function for qualitative purposes. Gave as example, already created code for such plots which I have created at the beginning of the project. | Checked the output. This script is not really critical so no rigorous checking was done. |
