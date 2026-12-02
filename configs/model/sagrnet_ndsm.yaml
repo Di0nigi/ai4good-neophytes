@@ -16,7 +16,7 @@ graph_config:
     felz_scale: 100
     felz_sigma: 0.4
     felz_min_size: 30
-  graph_kdtree_radius: 60
+  graph_kdtree_radius: 0
 in_channels:
   image: 3
   ndsm: 1
