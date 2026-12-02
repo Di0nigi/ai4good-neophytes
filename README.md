@@ -195,6 +195,16 @@ python train.py model.lr=0.0002 model.max_epochs=30 data.batch_size_train=4
 python train.py data=neophytes_split_cv3_train_1024 model=model_neophytes_mit_b2_ndsm
 ```
 
+Running the SAGRNet model. All the parameters for the data, learning rates etc. are the same like in the base model 
+```bash
+## Simply just running the base model
+python train_graph_hydra.py model=sagrnet
+
+## Running it with extra parameters: height and phenology state
+python train_graph_hydra.py model.max_epochs=5 model=sagrnet_ndsm  model.in_channels.ndsm=1 data=neophytes_split_cv3_train_1024 model.plot_predictions=True model.graph_config.use_phenology=True
+
+```
+
 ---
 
 ## 4. Faster experiments fitting on a small GPU
@@ -210,6 +220,11 @@ their size in pixels and only the context shrinks (cheap and low-risk)
 python train.py data=neophytes_split_cv3_train_512
 python test.py exp_name=<run>   # auto-selects neophytes_split_cv3_test
 ```
+
+```bash
+python train_graph_hydra.py model.lr=0.0002 model.max_epochs=5 data.batch_size_train=32 data.batch_size_test=16 data.batch_size_val=16 data.num_workers=16 model=sagrnet_ndsm  model.in_channels.ndsm=1 model.graph_config.graph_kdtree_radius=0 data=neophytes_split_cv3_train_512 model.plot_predictions=True model.graph_config.use_phenology=True
+```
+
 
 **(b) Half resolution**. A ~1024 px window is downsampled by a factor of 2 (ds2) down to a 512 px
 crop, so the model sees the same ground area as the default config with a quarter
@@ -325,6 +340,53 @@ Swapping one line of a `defaults` list is therefore a whole experiment: the five
 
 ---
 
+## SAGRNet
+
+The SAGRNet is the the implementation of the paper `SAGRNet: A novel object-based graph convolutional neural network for diverse vegetation cover classification in remotely-sensed imagery` by Gui et al. [https://doi.org/10.1016/j.isprsjprs.2025.06.004](https://doi.org/10.1016/j.isprsjprs.2025.06.004). In summary it leverages a graph structure of super-pixels/segments to detect neophytes. 
+
+
+Changes in comparison to the original implementation (original repository from the authors [https://github.com/baoling123/GCN-remote-sensing-classification](https://github.com/baoling123/GCN-remote-sensing-classification) )
+
+- Changed the input features per node:
+  - RGB mean, std and covariance eigenvalues -> adapted from the original code
+  - Log of the area -> adapted from the original code
+  - aspect ration -> from the original code
+  - eccentricity -> ours
+  - DSM/DTM/nDSM (Elevation) mean, std and valid fraction -> ours
+  - phenology one-hot encoded -> ours
+- Graph construction - how the edges between the segments are build
+  - KDTree -> adapted from the original code
+  - Neighboring nodes -> ours
+- Model prediction with label propagation and smoothing
+
+
+The following parameters have been added specifically for this implementation:
+
+| Parameter | sagrnet | sagrnet_ndsm | Description |
+| --- | --- | --- | --- |
+| in_channels.image | — (base) | 3 | RGB input |
+| in_channels.ndsm | — | 1 | loads the nDSM raster: +3 node features (mean, std, valid fraction) |
+| graph_data.graph_cache_dir | ./tmp | ./tmp | unused — the script reads data.graph_cache_dir (./graph_cache from data.yaml) instead |
+| graph_config.use_phenology | True | True | adds a 3-dim phenology one-hot per node |
+| graph_config.felzenszwalb.felz_scale | 100 | 100 | Felzenszwalb scale (higher = larger segments) |
+| graph_config.felzenszwalb.felz_sigma | 0.4 | 0.4 | Gaussian smoothing before segmentation |
+| graph_config.felzenszwalb.felz_min_size | 30 | 30 | minimum segment size [px] |
+| graph_config.graph_kdtree_radius | 0 | 0 | edge construction: 0 = pixel-boundary adjacency graph is constructed, >0 = connect segments whose centroids lie within this radius [px] |
+| graph_config.use_prediction_node_label_propagation | True | True | CorrectAndSmooth smoothing of predictions at val/test |
+| graph_config.prediction_node_label_propagation_args.iters | 2 | 2 | number of smoothing iterations |
+| graph_config.prediction_node_label_propagation_args.alpha | 0.5 | 0.5 | neighbor weight in smoothing (1 = copy neighbor mean) |
+| plot_predictions | False | False | save qualitative figures after training |
+| plot_num_tiles | 4 | 4 | number of tiles drawn |
+| plot_max_size | 1024 | 1024 | downscale limit for the figure panels [px] |
+
+
+To accommodate the parameters, you will need to run the `train_graph_hydra.py` training script in comparison to the  other baseline models. The rest stays the same.
+
+Running the baseline:
+```bash
+python train_graph_hydra.py model.lr=0.0002 model.max_epochs=50 data.batch_size_train=32 data.batch_size_test=16 data.batch_size_val=16 data.num_workers=16 model=sagrnet_ndsm  model.in_channels.ndsm=1 model.graph_config.graph_kdtree_radius=0 data=neophytes_split_cv3_train_512 model.plot_predictions=True model.graph_config.use_phenology=True
+```
+
 ## SAM3 ensemble evaluation
 
 Run the trained binary prompt-conditioned ensemble on all six species per tile:
@@ -426,3 +488,17 @@ and batch losses with flushed output. Batch loss is logged from the first batch,
 then every `--wandb-log-every` batches (default 10); use 1 to log every batch.
 Batch and epoch charts have separate step axes. Epoch aggregate metrics still
 appear only after training and validation complete.
+
+
+# AI usage
+In this chapter, we disclose where and for what purpose we used generative AI for working on this project.
+
+## SAGRNet
+
+We used a generative AI coding assistant (Mistral Vibe) to port SAGRNet to this repository. 
+
+| Path | How generative AI was used | How it was checked |
+|:-----|:---------------------------|:-------------------|
+| `models/sagr.py` | Troubleshooting with porting to a pl.LightningModule and all the evaluation metrics from the baseline models. | Manually reviewed the differences from the baseline models and validated while training and evaluation. |
+| `datasets/graph_data.py` | Help in adapting the existing dataset/datamodule to graph format. Supported in: adding node-feature extraction, node labels, adjacency edge construction and graph caching. | Manual inspection of each of the changes and checked if they were valid. Additionally, checked with the implementation of the original paper. Validated that all configuration are passed correctly. |
+| `utils/graph_plot_utils.py` | Generated the whole function for qualitative purposes. Gave as example, already created code for such plots which I have created at the beginning of the project. | Checked the output. This script is not really critical so no rigorous checking was done. |
