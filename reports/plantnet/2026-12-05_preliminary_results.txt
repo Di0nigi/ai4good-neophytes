@@ -1,0 +1,85 @@
+PlantNet segmentation — preliminary experiment report
+Date: 5 December 2026
+
+EXPERIMENT SETUP
+Backbone: PlantNet SimDINOv2 ViT-Large.
+Task: seven-class semantic segmentation (six plant species + background).
+Input: 512 x 512 RGB training crops.
+Dataset: existing CV3 split, loaders, augmentations, loss and evaluation pipeline.
+Spatial patch features feed a 1 x 1 convolutional segmentation head, followed
+by bilinear upsampling. Full test tiles use patch-and-stitch inference with
+patch micro-batches of 2. Ignore-index handling is preserved.
+
+FROZEN BASELINE
+Backbone frozen; only the segmentation head trained for 10 epochs.
+Best checkpoint: best_epoch=8.ckpt, selected using validation F1.
+Run: 20261130_162422.153879_np_cv3_plantnet_PlantNet_SimDINOv2_ViTL_linear_512_s42
+
+PARTIAL FINE-TUNING
+Initialized from the frozen baseline's best model weights.
+Only the last two transformer blocks and the segmentation head were trainable.
+Initial learning rates: backbone 1e-5; segmentation head 1e-4.
+Backbone remained in evaluation mode. Training used BF16 mixed precision.
+Maximum 5 epochs; early stopping and best-checkpoint selection used validation
+F1 only. Best checkpoint: best_epoch=3.ckpt.
+Run: 20261130_np_cv3_plantnet_PlantNet_SimDINOv2_ViTL_last2_from_best8_s42
+All 13 automated tests passed on Ribeiro. The short benchmark verified gradient
+flow and measured approximately 3.29 GiB peak reserved GPU memory.
+
+COMPARISON: LIGHTNING TEST ON 9,566 TILES
+Metric                              Frozen best     Fine-tuned best
+Macro-F1 including background        0.5854          0.6425
+Macro-IoU including background       0.4568          0.5161
+Macro-F1 excluding background (*)    0.5166          0.5832
+Macro accuracy                       0.6468          0.6881
+Quick macro-AUC (5 thresholds)        0.8556          0.8734
+
+(*) Arithmetic mean of the six reported plant-class F1 scores.
+Plant-only macro-F1 improved by approximately 6.7 percentage points.
+
+CLASS-WISE F1: LIGHTNING TEST
+Class       Frozen best     Fine-tuned best
+0           0.9983          0.9985
+1           0.6679          0.7263
+2           0.3337          0.4364
+3           0.7211          0.8256
+4           0.4764          0.5188
+5           0.2547          0.2841
+6           0.6459          0.7077
+Class 0 is background. All six plant classes improved; classes 2 and 5 remain
+the weakest. Species names should be read from the dataset class mapping.
+
+DETAILED CV3 EVALUATION: LAST CHECKPOINT ONLY
+The completed detailed evaluation used last.ckpt, NOT best_epoch=3.ckpt.
+Test tiles: 9,566.
+Macro-F1 excluding background: 0.5692
+Macro-IoU excluding background: 0.4176
+Macro-recall excluding background: 0.6608
+Macro-AUC excluding background: 0.9866
+Binary AUC: 0.9885
+Class-wise F1: 0.998, 0.715, 0.433, 0.770, 0.541, 0.275, 0.680
+Quantitative evaluation duration: 5 hours 52 minutes 49 seconds.
+Detailed AUC uses 200 thresholds and differs from the quick Lightning metric;
+these AUC values should not be compared directly.
+
+CHECKPOINT SELECTION ISSUE
+test.py matched the requested word 'best' against the entire checkpoint path.
+Because the run directory contains 'from_best8', last.ckpt also matched and
+was selected. The Lightning test correctly used best_epoch=3.ckpt.
+An earlier evaluation using the debug split must be excluded from comparisons.
+
+SAVED RESULTS ON RIBEIRO
+Repository: /zfs/ai4good/groups/neophytes/ai4good-neophytes-vzinga
+Detailed evaluation log: plantnet_last2_detailed_test_cv3.log
+Detailed output directory:
+lightning_logs/20261130_np_cv3_plantnet_PlantNet_SimDINOv2_ViTL_last2_from_best8_s42/test_20261202_000307.446968_np_cv3_plantnet_last/
+This contains quantitative JSON/plots and the qualitative output directory.
+
+INTERPRETATION AND NEXT STEPS
+Partial fine-tuning improved all six plant classes in this single-fold,
+single-seed experiment. This is promising preliminary evidence, rather than
+proof of general superiority over other architectures.
+Next: evaluate best_epoch=3.ckpt with explicit CV3 and unambiguous checkpoint
+selection; evaluate the frozen best using the same detailed protocol; inspect
+qualitative errors; then confirm reproducibility with additional seeds or folds.
+Test metrics must not be used to select hyperparameters or checkpoints.
