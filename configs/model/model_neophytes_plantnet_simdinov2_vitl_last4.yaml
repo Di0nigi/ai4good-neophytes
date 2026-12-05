@@ -1,0 +1,9 @@
+# Controlled four-block extension of the PlantNet partial fine-tuning experiment.
+# Initialise from the same frozen linear-probe checkpoint as the two-block run
+# via the top-level init_checkpoint option. All inherited training settings are
+# intentionally identical to the two-block configuration.
+defaults:
+  - model_neophytes_plantnet_simdinov2_vitl_last2
+
+name: PlantNet_SimDINOv2_ViTL_last4
+unfreeze_last_n_blocks: 4

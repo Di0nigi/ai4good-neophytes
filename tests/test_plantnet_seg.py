@@ -112,6 +112,29 @@ class FrozenPlantNetLinearSegmenterTest(unittest.TestCase):
         self.assertTrue(all(p.grad is None for p in backbone.patch_projection.parameters()))
         self.assertGreater(model.head.weight.grad.abs().sum().item(), 0.0)
 
+    def test_only_last_four_blocks_and_head_receive_gradients(self):
+        backbone = SyntheticTransformerBackbone(num_blocks=6)
+        model = FrozenPlantNetLinearSegmenter(
+            model_id="synthetic/offline", num_classes=7, backbone=backbone,
+            unfreeze_last_n_blocks=4,
+        )
+        model.train()
+
+        logits = model(torch.randn(2, 3, 64, 64))
+        logits.mean().backward()
+
+        self.assertFalse(model.backbone.training)
+        for block in backbone.encoder.layer[:2]:
+            self.assertTrue(all(not p.requires_grad for p in block.parameters()))
+            self.assertTrue(all(p.grad is None for p in block.parameters()))
+        for block in backbone.encoder.layer[2:]:
+            self.assertTrue(all(p.requires_grad for p in block.parameters()))
+            self.assertTrue(all(p.grad is not None for p in block.parameters()))
+
+        self.assertTrue(all(not p.requires_grad for p in backbone.patch_projection.parameters()))
+        self.assertTrue(all(p.grad is None for p in backbone.patch_projection.parameters()))
+        self.assertGreater(model.head.weight.grad.abs().sum().item(), 0.0)
+
     def test_rejects_more_blocks_than_the_backbone_contains(self):
         with self.assertRaisesRegex(ValueError, "only has 4"):
             FrozenPlantNetLinearSegmenter(

@@ -53,6 +53,40 @@ def _require_exp_name(argv, script):
                  f"lightning_logs/>\nAvailable runs: ls lightning_logs/")
 
 
+def _select_checkpoint(checkpoint_paths, checkpoint_type):
+    """Select a checkpoint by filename, never by text in its parent path.
+
+    ``best`` matches checkpoint filenames beginning with ``best_`` (or the
+    legacy ``best.ckpt``), while ``last`` matches only ``last.ckpt``. An exact
+    checkpoint stem such as ``best_epoch=3`` is also accepted. There is no
+    silent fallback from best to last because that can invalidate comparisons.
+    """
+    import os
+
+    candidates = []
+    for path in checkpoint_paths:
+        filename = os.path.basename(path)
+        stem, extension = os.path.splitext(filename)
+        if extension != '.ckpt':
+            continue
+        if checkpoint_type == 'best':
+            matches = stem == 'best' or stem.startswith('best_')
+        elif checkpoint_type == 'last':
+            matches = stem == 'last'
+        else:
+            matches = stem == checkpoint_type
+        if matches:
+            candidates.append(path)
+
+    if not candidates:
+        available = sorted(os.path.basename(path) for path in checkpoint_paths)
+        raise FileNotFoundError(
+            f"No checkpoint matching '{checkpoint_type}' by filename. "
+            f"Available checkpoints: {available}"
+        )
+    return sorted(candidates, key=lambda path: os.path.basename(path))[-1]
+
+
 @hydra.main(version_base=None, config_path="configs", config_name="test")
 def main(cfg: DictConfig) -> None:
     print(OmegaConf.to_yaml(cfg))
@@ -109,13 +143,7 @@ def main(cfg: DictConfig) -> None:
 
     # %% checkpoint
     ckpts_paths = sorted(getListOfFiles(cfg.ckpt_path), key=natural_keys)
-    matched = [s for s in ckpts_paths if cfg.ckpt_type in s]
-    if not matched:
-        matched = [s for s in ckpts_paths if 'last' in s]
-        if not matched:
-            raise FileNotFoundError(f"No checkpoint matching '{cfg.ckpt_type}' (or 'last') in {cfg.ckpt_path}")
-        print(f"[test.py] WARNING: no '{cfg.ckpt_type}' checkpoint found, falling back to 'last'")
-    ckpt_path = matched[-1]
+    ckpt_path = _select_checkpoint(ckpts_paths, str(cfg.ckpt_type))
     print('ckpt_path: ', ckpt_path)
 
     # # keep the epoch number in the output folder name (best_epoch=42 rather than best)
