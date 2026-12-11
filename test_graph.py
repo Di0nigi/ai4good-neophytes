@@ -265,7 +265,9 @@ def main(cfg: DictConfig) -> None:
               f"OA: {metrics_px['OA']:.4f}")
         print(f"Pixel-level F1 per class: "
               f"{np.array2string(metrics_px['F1'], formatter={'float_kind': lambda x: f'{x:.3f}'})}")
-        print(f"Binary background-vs-neophyte F1: {metrics_bin['F1']:.4f}")
+        # # binary metrics are [background, neophyte] pairs
+        print(f"Binary F1 background-vs-neophyte: background {metrics_bin['F1'][0]:.4f}, "
+              f"neophyte {metrics_bin['F1'][1]:.4f}")
 
         def _clean(value):
             array = np.asarray(value, dtype=float).ravel()
@@ -285,7 +287,8 @@ def main(cfg: DictConfig) -> None:
             "IoU": _clean(metrics_px["IoU"]),
             "Precision": _clean(metrics_px["Precision"]),
             "Recall": _clean(metrics_px["Recall"]),
-            "binary": {k: _scalar(metrics_bin[k]) for k in ("F1", "IoU", "Precision", "Recall")},
+            # # each binary metric is a [background, neophyte] pair
+            "binary": {k: _clean(metrics_bin[k]) for k in ("F1", "IoU", "Precision", "Recall")},
             "confusion": conf_np.tolist(),
         }
         out_path = os.path.join(run_dir, f"pixel_metrics_{ckpt_type}.json")
