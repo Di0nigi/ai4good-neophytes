@@ -178,16 +178,30 @@ def main(cfg: DictConfig) -> None:
             That histogram is all the pixel-level confusion matrix needs, and
             it is built in dataloader workers so the Felzenszwalb segmentation
             and raster IO of upcoming tiles overlap with the (fast) GPU pass
-            in the main process.
+            in the main process. It is cached next to the graph cache (same
+            key, which covers the transform/felzenszwalb parameters and the
+            source files), so only the first evaluation pays the segmentation
+            cost; later evaluations load the histograms and skip the rasters.
             """
             def __init__(self, ds, num_classes):
                 self.ds = ds
                 self.num_classes = num_classes
 
+            def _hist_path(self, idx):
+                if getattr(self.ds, "graph_cache_dir", None) is None:
+                    return None
+                graph_path = self.ds._cache_path(idx)
+                return graph_path.parent / (graph_path.stem + "_pixel_hist.npz")
+
             def __len__(self):
                 return len(self.ds)
 
             def __getitem__(self, idx):
+                hist_path = self._hist_path(idx)
+                if hist_path is not None and hist_path.exists():
+                    with np.load(hist_path) as data:
+                        return self.ds[idx], data["hist"]
+
                 sample = self.ds.get_visualization_sample(idx)
                 graph = sample["graph"]
                 segments = sample["segments"].ravel()
@@ -198,6 +212,10 @@ def main(cfg: DictConfig) -> None:
                     segments[ok] * self.num_classes + mask[ok],
                     minlength=graph.num_nodes * self.num_classes,
                 ).reshape(graph.num_nodes, self.num_classes)
+                if hist_path is not None:
+                    temp_path = hist_path.with_suffix(f".tmp{os.getpid()}.npz")
+                    np.savez_compressed(temp_path, hist=hist)
+                    temp_path.replace(hist_path)
                 return graph, hist
 
         loader = torch.utils.data.DataLoader(
@@ -225,10 +243,11 @@ def main(cfg: DictConfig) -> None:
 
             # # every pixel of a segment counts with its node's prediction:
             # # hist.T @ one_hot(preds) sums the per-node true-class histograms
-            # # into the (true, pred) confusion matrix
+            # # into the (true, pred) confusion matrix. float32 is exact here:
+            # # per-tile entries stay far below 2**24, and the accumulator is int
             hist_t = torch.from_numpy(hist).to(device)
             one_hot = torch.nn.functional.one_hot(node_preds, num_classes)
-            confusion += (hist_t.t() @ one_hot.float()).round().long()
+            confusion += (hist_t.t().float() @ one_hot.float()).round().long()
 
             if (idx + 1) % 100 == 0:
                 done = idx + 1
