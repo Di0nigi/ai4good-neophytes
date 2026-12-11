@@ -27,7 +27,7 @@ import hydra
 from omegaconf import DictConfig, OmegaConf
 
 
-@hydra.main(version_base=None, config_path="configs", config_name="train")
+@hydra.main(version_base=None, config_path="configs", config_name="test_graph")
 def main(cfg: DictConfig) -> None:
     # # load only the elevation rasters the model actually consumes
     if "dsm" in cfg.model.in_channels:
