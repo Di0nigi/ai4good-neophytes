@@ -169,15 +169,20 @@ def main(cfg: DictConfig) -> None:
         num_classes = cfg.model.num_classes
         conf = MulticlassConfusionMatrix(num_classes=num_classes, ignore_index=-1).to(device)
         test_ds = dataModule.test_dataset
+        # # trainer.test may leave the model on a different device; the pixel
+        # # pass runs outside Lightning, so place everything explicitly
+        model.to(device)
 
         for idx in range(len(test_ds)):
             sample = test_ds.get_visualization_sample(idx)
-            graph = sample["graph"].to(device)
+            graph = sample["graph"]
+            x = graph.x.to(device)
+            edge_index = graph.edge_index.to(device)
             with torch.no_grad():
-                probs = torch.softmax(model(graph.x, graph.edge_index), dim=1)
+                probs = torch.softmax(model(x, edge_index), dim=1)
                 if model.use_prediction_node_label_propagation:
                     node_preds = propagate_node_labels(
-                        probs, graph.edge_index,
+                        probs, edge_index,
                         **model.prediction_node_label_propagation_args,
                     )
                 else:
