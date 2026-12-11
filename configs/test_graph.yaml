@@ -1,0 +1,19 @@
+# # Top-level config for `test_graph.py` (SAGRNet graph-model evaluation).
+# # It composes the training config -- pass the same data and model configs the
+# # run was trained with -- and adds the evaluation-only switches.
+# #   python test_graph.py exp_name=<run directory> data=... model=sagrnet
+# #   python test_graph.py exp_name=<run> data=... model=sagrnet ckpt_type=best
+defaults:
+  - train
+
+exp_name: ???         # required: run directory name, absolute run directory,
+                      # or absolute checkpoint file
+
+ckpt_type: last       # 'last' (final epoch) or 'best' (highest val_f1)
+pixel_metrics: True   # pixel-level pass: node predictions filled back into
+                      # their segments and scored like the segmentation models
+
+hydra:
+  run:
+    # # not ${log_path}: exp_name can be an absolute path outside log_dir
+    dir: ${log_dir}/test_graph_hydra/${now:%Y-%m-%d-%H-%M-%S}
