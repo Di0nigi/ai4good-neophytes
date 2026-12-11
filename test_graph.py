@@ -43,6 +43,7 @@ def main(cfg: DictConfig) -> None:
     # # Imports inside main: hydra resolves the config before torch/cuda start up,
     # # so a config typo fails in seconds instead of after the import overhead.
     import os
+    import time
 
     import pytorch_lightning as pl
     import torch
@@ -162,20 +163,54 @@ def main(cfg: DictConfig) -> None:
         import json
 
         import numpy as np
-        from torchmetrics.classification import MulticlassConfusionMatrix
 
         from utils.eval_utils import binary_metrics_from_confusion, metrics_from_confusion
 
         num_classes = cfg.model.num_classes
-        conf = MulticlassConfusionMatrix(num_classes=num_classes, ignore_index=-1).to(device)
         test_ds = dataModule.test_dataset
         # # trainer.test may leave the model on a different device; the pixel
         # # pass runs outside Lightning, so place everything explicitly
         model.to(device)
 
-        for idx in range(len(test_ds)):
-            sample = test_ds.get_visualization_sample(idx)
-            graph = sample["graph"]
+        class _PixelHistDataset(torch.utils.data.Dataset):
+            """Per-node histogram of the true pixel classes in each segment.
+
+            That histogram is all the pixel-level confusion matrix needs, and
+            it is built in dataloader workers so the Felzenszwalb segmentation
+            and raster IO of upcoming tiles overlap with the (fast) GPU pass
+            in the main process.
+            """
+            def __init__(self, ds, num_classes):
+                self.ds = ds
+                self.num_classes = num_classes
+
+            def __len__(self):
+                return len(self.ds)
+
+            def __getitem__(self, idx):
+                sample = self.ds.get_visualization_sample(idx)
+                graph = sample["graph"]
+                segments = sample["segments"].ravel()
+                mask = sample["mask"].ravel().astype(np.int64)
+                # ignore + unknown values, as in the node labels
+                ok = (mask >= 0) & (mask < self.num_classes)
+                hist = np.bincount(
+                    segments[ok] * self.num_classes + mask[ok],
+                    minlength=graph.num_nodes * self.num_classes,
+                ).reshape(graph.num_nodes, self.num_classes)
+                return graph, hist
+
+        loader = torch.utils.data.DataLoader(
+            _PixelHistDataset(test_ds, num_classes),
+            batch_size=1,
+            num_workers=int(cfg.data.num_workers),
+            collate_fn=lambda batch: batch[0],
+        )
+
+        # # confusion[true, pred], the convention metrics_from_confusion expects
+        confusion = torch.zeros(num_classes, num_classes, dtype=torch.long, device=device)
+        start_time = time.time()
+        for idx, (graph, hist) in enumerate(loader):
             x = graph.x.to(device)
             edge_index = graph.edge_index.to(device)
             with torch.no_grad():
@@ -188,20 +223,20 @@ def main(cfg: DictConfig) -> None:
                 else:
                     node_preds = probs.argmax(dim=1)
 
-            # fill every pixel of a segment with its node's prediction
-            pred_px = node_preds.cpu().numpy()[sample["segments"].ravel()]
-            mask = sample["mask"].ravel().astype(np.int64)
-            # ignore + unknown values, as in the node labels
-            mask[(mask < 0) | (mask >= num_classes)] = -1
+            # # every pixel of a segment counts with its node's prediction:
+            # # hist.T @ one_hot(preds) sums the per-node true-class histograms
+            # # into the (true, pred) confusion matrix
+            hist_t = torch.from_numpy(hist).to(device)
+            one_hot = torch.nn.functional.one_hot(node_preds, num_classes)
+            confusion += (hist_t.t() @ one_hot.float()).round().long()
 
-            conf.update(
-                torch.from_numpy(pred_px.astype(np.int64)).to(device),
-                torch.from_numpy(mask).to(device),
-            )
-            if (idx + 1) % 25 == 0:
-                print(f"pixel metrics: {idx + 1}/{len(test_ds)} tiles")
+            if (idx + 1) % 100 == 0:
+                done = idx + 1
+                rate = done / (time.time() - start_time)
+                print(f"pixel metrics: {done}/{len(test_ds)} tiles "
+                      f"({rate:.2f} tiles/s, ~{(len(test_ds) - done) / rate / 3600:.1f} h left)")
 
-        conf_np = conf.compute().cpu().numpy()
+        conf_np = confusion.cpu().numpy()
         metrics_px = metrics_from_confusion(conf_np)
         metrics_bin = binary_metrics_from_confusion(conf_np)
 
