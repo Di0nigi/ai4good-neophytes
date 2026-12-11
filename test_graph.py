@@ -106,22 +106,31 @@ def main(cfg: DictConfig) -> None:
     dataModule.setup()
     print("# Test imgs:  ", len(dataModule.test_dataset))
 
-    # %% checkpoint: 'last' (final epoch) or 'best' (highest val_f1)
+    # %% checkpoint: 'last' (final epoch) or 'best' (highest val_f1).
+    # # exp_name accepts a run directory name inside log_dir, an absolute run
+    # # directory, or an absolute checkpoint file.
     ckpt_type = cfg.get("ckpt_type", "last")
-    ckpts_dir = os.path.join(cfg.log_path, "checkpoints")
-    if ckpt_type == "last":
-        ckpt_path = os.path.join(ckpts_dir, "last.ckpt")
-        if not os.path.isfile(ckpt_path):
-            raise FileNotFoundError(
-                f"No last.ckpt in {ckpts_dir}. Pass exp_name=<run directory in "
-                f"lightning_logs/> and the data/model configs used for training.\n"
-                f"Available runs: ls lightning_logs/"
-            )
+    exp_name = cfg.exp_name
+    if os.path.isfile(exp_name) and exp_name.endswith(".ckpt"):
+        ckpt_path = exp_name
+        ckpt_type = os.path.splitext(os.path.basename(exp_name))[0]
+        run_dir = os.path.dirname(os.path.dirname(ckpt_path))
     else:
-        candidates = sorted(f for f in os.listdir(ckpts_dir) if f.startswith("best_"))
-        if not candidates:
-            raise FileNotFoundError(f"No best_*.ckpt in {ckpts_dir}")
-        ckpt_path = os.path.join(ckpts_dir, candidates[-1])
+        run_dir = exp_name if os.path.isabs(exp_name) else os.path.join(cfg.log_dir, exp_name)
+        ckpts_dir = os.path.join(run_dir, "checkpoints")
+        if ckpt_type == "last":
+            ckpt_path = os.path.join(ckpts_dir, "last.ckpt")
+            if not os.path.isfile(ckpt_path):
+                raise FileNotFoundError(
+                    f"No last.ckpt in {ckpts_dir}. Pass exp_name=<run directory> "
+                    f"and the data/model configs used for training.\n"
+                    f"Available runs: ls {cfg.log_dir}"
+                )
+        else:
+            candidates = sorted(f for f in os.listdir(ckpts_dir) if f.startswith("best_"))
+            if not candidates:
+                raise FileNotFoundError(f"No best_*.ckpt in {ckpts_dir}")
+            ckpt_path = os.path.join(ckpts_dir, candidates[-1])
     print("ckpt_path: ", ckpt_path)
 
     # # the sanity batch fixes in_channels (phenology/elevation add channels);
@@ -220,7 +229,8 @@ def main(cfg: DictConfig) -> None:
             "binary": {k: _scalar(metrics_bin[k]) for k in ("F1", "IoU", "Precision", "Recall")},
             "confusion": conf_np.tolist(),
         }
-        out_path = os.path.join(cfg.log_path, f"pixel_metrics_{ckpt_type}.json")
+        out_path = os.path.join(run_dir, f"pixel_metrics_{ckpt_type}.json")
+        os.makedirs(run_dir, exist_ok=True)
         with open(out_path, "w") as f:
             json.dump(out, f, indent=2)
         print("Saved pixel metrics to", out_path)
