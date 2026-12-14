@@ -502,3 +502,5 @@ We used a generative AI coding assistant (Mistral Vibe) to port SAGRNet to this 
 | `models/sagr.py` | Troubleshooting with porting to a pl.LightningModule and all the evaluation metrics from the baseline models. | Manually reviewed the differences from the baseline models and validated while training and evaluation. |
 | `datasets/graph_data.py` | Help in adapting the existing dataset/datamodule to graph format. Supported in: adding node-feature extraction, node labels, adjacency edge construction and graph caching. | Manual inspection of each of the changes and checked if they were valid. Additionally, checked with the implementation of the original paper. Validated that all configuration are passed correctly. |
 | `utils/graph_plot_utils.py` | Generated the whole function for qualitative purposes. Gave as example, already created code for such plots which I have created at the beginning of the project. | Checked the output. This script is not really critical so no rigorous checking was done. |
+| `test_graph.py` | Took the base test.py script and let the AI help me extending to a pixel by pixel evalation. | Validated the output. |
+

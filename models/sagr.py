@@ -50,7 +50,6 @@ def propagate_node_labels(probs, edge_index, iters: int = 2, alpha: float = 0.5)
         probs, empty_labels, empty_mask, edge_index
     ).argmax(dim=1)
 
-
 class HybridResNetBlock(torch.nn.Module):
     def __init__(self, in_channels, out_channels):
         super(HybridResNetBlock, self).__init__()
