@@ -8,8 +8,8 @@ graph_config:
   use_phenology: True
   use_prediction_node_label_propagation: True
   prediction_node_label_propagation_args:
-    iters: 50
-    alpha: 0.8
+    iters: 2
+    alpha: 0.5
   felzenszwalb:
     felz_scale: 100
     felz_sigma: 0.4

@@ -27,7 +27,7 @@ We changed the following:
 
 
 @torch.no_grad()
-def propagate_node_labels(probs, edge_index, iters: int = 50, alpha: float = 0.5):
+def propagate_node_labels(probs, edge_index, iters: int = 2, alpha: float = 0.5):
     """Smooth per-node class probabilities over graph edges before labeling.
 
     Args:
@@ -39,22 +39,16 @@ def propagate_node_labels(probs, edge_index, iters: int = 50, alpha: float = 0.5
         Predicted class index per node.
     """
     correct_and_smooth = CorrectAndSmooth(
-        num_correction_layers=iters,
-        correction_alpha=alpha,
+        num_correction_layers=1,
+        correction_alpha=1.0,
         num_smoothing_layers=iters,
         smoothing_alpha=alpha,
-        autoscale=False,
-        scale=20,
     )
     empty_mask = torch.zeros(probs.size(0), dtype=torch.bool, device=probs.device)
     empty_labels = torch.empty(0, dtype=torch.long, device=probs.device)
-    y_soft = correct_and_smooth.correct(
+    return correct_and_smooth.smooth(
         probs, empty_labels, empty_mask, edge_index
-    )
-    y_soft = correct_and_smooth.smooth(
-        y_soft, empty_labels, empty_mask, edge_index
-    )
-    return y_soft.argmax(dim=1)
+    ).argmax(dim=1)
 
 class HybridResNetBlock(torch.nn.Module):
     def __init__(self, in_channels, out_channels):
