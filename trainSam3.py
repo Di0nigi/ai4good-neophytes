@@ -43,7 +43,6 @@ def read_config(path):
 
 
 def get_dirs(args):
-    # Explicit overrides win; otherwise use the downloaded subset or local split.
     paths_file = resolve_path(args.paths_file) if args.paths_file else ROOT.parent / 'data/Neophytes/subset_paths.yaml'
     config = read_config(paths_file) if paths_file.is_file() else None
     if args.paths_file and config is None:
@@ -165,7 +164,7 @@ def build_dataset(dirs, size, training):
 
 
 def collate_samples(samples):
-    # Raster metadata can contain None or affine objects; the model needs tensors only.
+
     return {key: torch.stack([sample[key] for sample in samples]) for key in ['image', 'mask', 'ndsm']}
 
 
@@ -249,7 +248,7 @@ def login_to_huggingface():
 
 @contextmanager
 def wandb_session(args, output, metadata):
-    """Always track training and close the run on success or failure."""
+
     try:
         import wandb
         

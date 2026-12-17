@@ -99,12 +99,6 @@ class MaskClassifierResnet(nn.Module):
         )
 
     def forward(self, images, sam_masks):
-        """
-        images:   [B, 3, H, W]
-        sam_masks:[B, N, H, W]
-
-        returns:  [B, num_classes, H, W]
-        """
 
         B, _, H, W = images.shape
 
@@ -260,12 +254,7 @@ class MaskClassifierMobileNet(nn.Module):
             f"c1={c1}@idx{s4}, c2={c2}@idx{s8}, c3={c3}@idx{s16}, c4={c4}@idx{s32}"
         )
     def forward(self, images, sam_masks):
-        """
-        images:   [B, 3, H, W]
-        sam_masks:[B, N, H, W]
-
-        returns:  [B, num_classes, H, W]
-        """
+       
 
         B, _, H, W = images.shape
 
@@ -429,10 +418,6 @@ class Sam3EnsembleModel(nn.Module):
 
     
     def prepare_inputsOld(self, images, masks):
-        """Build prompt texts/labels from masks (with multi-species duplication).
-
-        Returns: enhancedIm, heightMap, texts, labels, masks (possibly expanded)
-        """
         masks = masks.long()
         texts, labels = [], []
         for m in masks:
@@ -614,33 +599,6 @@ class Sam3EnsembleModel(nn.Module):
 
     def forward(self, images, texts, height_maps=None):
 
-        """
-        Full pipeline:
-
-            Images + Height maps + Text prompts
-                        |
-                    PromptGenerator
-                        |
-                    Text embeddings
-                        |
-                        SAM3
-                        |
-                Instance mask proposals
-                        |
-                Proposal selection
-                        |
-                    MaskClassifier
-                        |
-                Per-pixel semantic logits
-
-        Args:
-            images:     [B, 3, H, W]
-            texts:      List of B species prompts
-            height_maps:[B, 3, H, W] (optional)
-
-        Returns:
-            semantic_logits: [B, num_classes, H, W]
-        """
 
         B, _, H, W = images.shape
 
