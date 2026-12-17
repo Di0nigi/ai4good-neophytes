@@ -20,22 +20,19 @@ from utils.utils import extract_dataset_name
 
 warnings.filterwarnings('ignore', category=NotGeoreferencedWarning)
 
-# OpenCV's own thread pool does not survive the fork into DataLoader workers: with
-# some builds the first cv2 call in a worker hangs or segfaults. The workers already
-# parallelise the loading, so OpenCV runs single-threaded.
 cv2.setNumThreads(0)
 
 DEFAULT_TILE_GSD_MM = 2.34  # median over the drone tiles; fallback for non-georeferenced input
 
 
 def _tile_month(path):
-    """Acquisition month from the tile filename (YYYY_MM_DD_...), else None."""
+    
     m = re.search(r'(?:^|[/_])(\d{4})_(\d{2})_\d{2}_', os.path.basename(str(path)))
     return int(m.group(2)) if m else None
 
 
 def _tile_gsd_mm(src):
-    """Ground sampling distance of an open rasterio dataset, in mm/px."""
+   
     try:
         gsd = abs(src.transform.a) * 1000.0
         return gsd if gsd > 0 else DEFAULT_TILE_GSD_MM
@@ -266,18 +263,13 @@ class SamNeophyteDataset(Dataset):
             print(f"  citizen class {k}: {len(self.citizen_index[k])} cutouts")
 
     def _present_classes(self, mask):
-        """Segmentation class IDs present in a mapped mask, neophytes only."""
+
         present = np.unique(mask)
         return [int(c) for c in present
                 if c > 0 and c in self.citizen_index]
 
     def _load_cutout(self, entry, tile_gsd_mm, out_size):
-        """Load a cutout, rescale to the tile's ground resolution, pad to out_size.
-
-        A plant that is 200 mm across at 1.5 mm/px is ~133 px; at a 3 mm/px tile
-        it should appear ~67 px. Ignoring this makes every support example too
-        large on the coarser tiles and teaches the encoder the wrong scale.
-        """
+       
         path = entry["path"]
         key = (path, out_size[0], out_size[1])
         if self.citizen_cache and key in self._citizen_cache_dict:
@@ -313,7 +305,7 @@ class SamNeophyteDataset(Dataset):
 
     @staticmethod
     def _enhance_cutout(rgb):
-        """CLAHE + Canny edges, returned as two extra RGB-like variants."""
+    
         gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
         clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
         clahe_rgb = cv2.cvtColor(clahe.apply(gray), cv2.COLOR_GRAY2RGB)
@@ -322,7 +314,7 @@ class SamNeophyteDataset(Dataset):
         return clahe_rgb, edge_rgb
 
     def _build_citizen_support(self, mask, tile_gsd_mm, out_size):
-        """Sample k cutouts across the species present in this tile."""
+        
         
         present = self._present_classes(mask)
         if not present:
@@ -362,7 +354,7 @@ class SamNeophyteDataset(Dataset):
         }
     # mine end
     def _nodata_frac(self):
-        """Per-image fraction of empty (orthophoto-edge) pixels, from the stats CSV."""
+       
         if "nodata_px" not in self.stats_df.columns:
             raise KeyError(
                 "max_nodata_frac needs the 'nodata_px' and 'total_px' columns in "
@@ -372,7 +364,7 @@ class SamNeophyteDataset(Dataset):
 
 
     def _filter_by(self, keep):
-        """Apply a boolean row mask to stats_df and every parallel file list."""
+      
         idx = np.where(np.asarray(keep))[0]
         self.stats_df = self.stats_df.loc[keep]
         self.image_files = [self.image_files[i] for i in idx]
@@ -569,13 +561,7 @@ class SamNeophyteDataset(Dataset):
 
 
     def _load_sample(self, i):
-        """Load one sample (index ``i``) from disk into a dict of arrays.
-
-        Pure reads plus deterministic (non-random) dsm/ndsm transforms, so it is
-        safe to run from several threads at once; rasterio releases the GIL during
-        I/O and decode, which is what makes the thread pool in ``_preload_data``
-        scale. Returned dicts are collected in input order by ``_preload_data``.
-        """
+       
         out = {}
 
         # image + meta
@@ -865,15 +851,7 @@ class SamNeophyteDataset(Dataset):
     
 
 def get_normalize_params(compose: Compose) -> Tuple[Optional[float], Optional[float]]:
-    """
-    Extracts the mean and std from the first Normalize transform in an Albumentations Compose.
-
-    Args:
-        compose (Compose): Albumentations Compose object.
-
-    Returns:
-        Tuple[Optional[float], Optional[float]]: (mean, std) if Normalize is found, else (None, None)
-    """
+   
     for t in compose.transforms:
         if isinstance(t, Normalize):
             return t.mean, t.std
@@ -970,9 +948,7 @@ def select_few_shot_for_class(
 
 
 def fair_sample(groups, k):
-    """
-    groups: dict[key -> list[idx]] (lists already sorted by priority)
-    """
+  
     selected = []
     i = 0
 

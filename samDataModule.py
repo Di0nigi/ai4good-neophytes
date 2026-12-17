@@ -86,7 +86,7 @@ class SamNeophyteDataModule(pl.LightningDataModule):
             self.pick_dataset = SamNeophyteDataset(self.image_dirs.test, self.classes, transform=self.transform_test, dsm_transform=self.dsm_transform, ndsm_transform=self.ndsm_transform, dataset_stats=self.dataset_stats, value_mapping=self.value_mapping, ignore_index=self.ignore_index, load_auxiliary=self.load_auxiliary, load_dsm=self.load_dsm, load_dtm=self.load_dtm, load_ndsm=pick_load_ndsm, few_shot_k=self.pick_few_shot_k, few_shot_mode=self.pick_few_shot_mode, few_shot_bg_k=self.pick_few_shot_bg_k, return_dsm_dtm=True,citizen_cutouts_csv=self.citizen_cutouts_csv, citizen_k=self.citizen_k, citizen_cache=self.citizen_cache, citizen_max_gsd_ratio=self.citizen_max_gsd_ratio, citizen_min_mask_cov=self.citizen_min_mask_cov, citizen_max_border_touch=self.citizen_max_border_touch)
             self.data_dims = self.test_dataset[0]['image'].shape
 
-    # you could each add: multiprocessing_context='fork', persistent_workers=True, timeout=120
+
     def _loader_kwargs(self):
         """DataLoader options affecting throughput only, never the data itself.
 
