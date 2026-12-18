@@ -7,7 +7,6 @@ from utils.utils import ensure_list_values
 
 
 def _has_elevation(image_dirs):
-    """True if any of the given image dirs has a non-empty 'dsm' subfolder."""
     dirs = [image_dirs] if isinstance(image_dirs, str) else list(image_dirs)
     for d in dirs:
         dsm_dir = os.path.join(d, "dsm")
@@ -88,13 +87,7 @@ class SamNeophyteDataModule(pl.LightningDataModule):
 
 
     def _loader_kwargs(self):
-        """DataLoader options affecting throughput only, never the data itself.
-
-        Each worker builds a whole batch and batches are yielded in worker order,
-        so one expensive batch stalls the pipeline while other workers idle. A
-        deeper prefetch queue absorbs that, which matters whenever the cost of an
-        augmentation varies from sample to sample.
-        """
+        
         if self.num_workers == 0:                      # both need worker processes
             return {}
         return dict(persistent_workers=True, prefetch_factor=4, pin_memory=True)
