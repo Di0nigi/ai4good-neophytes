@@ -504,3 +504,14 @@ We used a generative AI coding assistant (Mistral Vibe) to port SAGRNet to this 
 | `utils/graph_plot_utils.py` | Generated the whole function for qualitative purposes. Gave as example, already created code for such plots which I have created at the beginning of the project. | Checked the output. This script is not really critical so no rigorous checking was done. |
 | `test_graph.py` | Took the base test.py script and let the AI help me extending to a pixel by pixel evalation. | Validated the output. |
 
+## PlantNet + SegFormer Experiments
+
+We used a generative AI coding assistant (OpenAI Codex) to support
+the implementation and evaluation of the PlantNet and SegFormer experiments.
+
+| Path | How generative AI was used | How it was checked |
+| --- | --- | --- |
+| `scripts/` and `experiments/plantnet_*/` | Assisted with implementing and fine-tuning single-label and multi-label classifiers. | Checked the training settings, class definitions and data splits. Compared evaluation results across the five folds. |
+| `experiments/simdinov2_seghead/` | Helped explore pixel segmentation and ways to combine classification with segmentation. | Compared predicted masks with annotations and reviewed results across folds. |
+| `experiments/segformer/` | Suggested exploring larger context windows, alternative loss functions and class-aware sampling. | Reviewed the configurations and compared segmentation predictions and results across folds and species. |
+
